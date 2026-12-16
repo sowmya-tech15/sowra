@@ -1,0 +1,29 @@
+:root {
+  --bg: #eef6ff;
+  --card: rgba(255, 255, 255, .72);
+  --bd: rgba(99, 102, 241, .18);
+  --tx: #1e2347;
+  --mut: #5b6590;
+  --a: #0ea5e9;
+  --b: #ec4899;
+  --c: #f472b6;
+  --g: #059669
+}
+
+* {
+  box-sizing: border-box
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  min-height: 100%
+}
+
+body {
+  background: linear-gradient(135deg, #e0f2fe, #fce7f3 60%, #f3e8ff) fixed;
+  color: var(--tx);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  overflow-x: hidden
+}
