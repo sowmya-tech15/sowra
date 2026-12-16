@@ -250,6 +250,61 @@ app.post('/api/interview/generate', async (req, res) => {
     })
   }
 })
+app.post('/api/exam/generate', async (req, res) => {
+  try {
+    const { analysisId, level = 'medium', topic = '' } = req.body
+    if (!analysisId) return res.status(400).json({ error: 'Analysis ID missing. Please analyze a resume first.' })
+    const rows = await db('SELECT resume_text, job_text, result_json FROM analyses WHERE id = ?', [analysisId])
+    if (!rows || !rows.length) return res.status(404).json({ error: 'Analysis not found. Please re-analyze your resume.' })
+
+    const { resume_text, job_text, result_json } = rows[0]
+    const r = JSON.parse(result_json)
+    const target = topic.trim()
+      ? `TOPIC: "${topic.trim()}". Test practical knowledge of this topic.`
+      : `ROLE: "${job_text || (r.roles && r.roles[0]) || r.field || 'General'}". Skills from resume: ${(r.found || []).join(', ')}.`
+
+    const prompt = `You are a technical interviewer. Generate 10 multiple-choice questions at "${level}" difficulty.
+${target}
+RESUME CONTEXT:
+${(resume_text || '').slice(0, 3500)}
+Return ONLY JSON in this exact format:
+{"questions":[{"q":"","options":["","","",""],"answer":0,"skill":"","why":""}]}
+Rules:
+- Exactly 10 questions, each with 4 options.
+- "answer" is the 0-based index (0, 1, 2, or 3) of the correct option.
+- "skill" is the specific skill name tested by this question (1-3 words).
+- "why" is a concise 1-sentence explanation of the correct answer.`
+
+    const ai = await callGemini(prompt)
+    const rawQs = Array.isArray(ai.questions) ? ai.questions.slice(0, 10) : []
+    if (rawQs.length < 5) throw new Error('AI returned too few questions, please try again')
+
+    const fullQs = rawQs.map((item) => {
+      const opts = (item.options || []).slice(0, 4)
+      const correctText = opts[item.answer] ?? opts[0]
+      const mixed = shuffle(opts)
+      return {
+        q: String(item.q || ''),
+        options: mixed,
+        answer: Math.max(0, mixed.indexOf(correctText)),
+        skill: String(item.skill || 'General'),
+        why: String(item.why || ''),
+      }
+    })
+
+    const publicQs = fullQs.map(({ q, options }) => ({ q, options }))
+    const ins = await db(
+      'INSERT INTO exams (analysis_id, questions_json, answers_json) VALUES (?,?,?)',
+      [analysisId, JSON.stringify(publicQs), JSON.stringify(fullQs)]
+    )
+    if (!ins || !ins.insertId) throw new Error('Could not save exam to database')
+
+    res.json({ examId: ins.insertId, questions: publicQs })
+  } catch (e) {
+    console.error('EXAM GENERATE ERROR:', e)
+    res.status(502).json({ error: String(e.message).slice(0, 200) })
+  }
+})
 
 app.post('/api/exam/submit', async (req, res) => {
   try {
